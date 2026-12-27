@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildPayrollV2Statement } = require('./payroll_v2_statement');
+const { buildPayrollV2Statement, encodePayrollV2PublicSignals } = require('./payroll_v2_statement');
 
 const salaries = [
   '3000', '4500', '2800', '5000', '3200',
@@ -64,4 +64,24 @@ test('rejects malformed batch size and non-canonical identity strings', async ()
     buildPayrollV2Statement({ employer: 'GABC123', cycleId: '2026-12\n', salaries, minSalary: '2800' }),
     /printable ASCII/
   );
+});
+
+
+test('encodes the seven public signals in the verifier wire format', async () => {
+  const result = await buildPayrollV2Statement({
+    employer: 'GABC123',
+    cycleId: '2026-12',
+    salaries,
+    minSalary: '2800',
+  });
+  const encoded = encodePayrollV2PublicSignals(result.publicSignals);
+  assert.equal(encoded.length, 4 + 7 * 32);
+  assert.deepEqual([...encoded.subarray(0, 4)], [0, 0, 0, 7]);
+  assert.equal(BigInt('0x' + encoded.subarray(4, 36).toString('hex')).toString(), result.total);
+  assert.equal(BigInt('0x' + encoded.subarray(4 + 6 * 32, 4 + 7 * 32).toString('hex')).toString(), result.statement_binding);
+});
+
+test('rejects malformed public-signal arrays and out-of-field values', () => {
+  assert.throws(() => encodePayrollV2PublicSignals(['1']), /exactly seven/);
+  assert.throws(() => encodePayrollV2PublicSignals(['-1', '0', '0', '0', '0', '0', '0']), /outside the BN254/);
 });
