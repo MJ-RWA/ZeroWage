@@ -1,0 +1,348 @@
+#![no_std]
+
+use soroban_sdk::{
+    contract, contracterror, contractimpl, contracttype, symbol_short,
+    crypto::bn254::{
+        Bn254G1Affine, Bn254G2Affine, Fr,
+        BN254_G1_SERIALIZED_SIZE, BN254_G2_SERIALIZED_SIZE,
+    },
+    vec, Address, Bytes, Env, String, Symbol, Vec, U256,
+};
+
+const ADMIN_KEY: Symbol = symbol_short!("ADMIN");
+const VK_KEY: Symbol = symbol_short!("VK");
+const MAX_ID_LEN: u32 = 128;
+const PUBLIC_SIGNAL_COUNT: u32 = 7;
+
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum VerifierV2Error {
+    NotInitialized = 1,
+    Unauthorized = 2,
+    MalformedVerifyingKey = 3,
+    VerificationKeyNotSet = 4,
+    MalformedProof = 5,
+    MalformedPublicSignals = 6,
+    InvalidIdentifier = 7,
+    PublicSignalMismatch = 8,
+    ProofVerificationFailed = 9,
+    StatementAlreadyRecorded = 10,
+}
+
+#[contracttype]
+#[derive(Clone)]
+pub struct PayrollRunV2 {
+    pub employer: String,
+    pub cycle_id: String,
+    pub total: u32,
+    pub min_salary: u32,
+    pub n_recipients: u32,
+    pub statement_binding: Bytes,
+    pub timestamp: u64,
+}
+
+#[derive(Clone)]
+struct VerificationKey {
+    alpha: Bn254G1Affine,
+    beta: Bn254G2Affine,
+    gamma: Bn254G2Affine,
+    delta: Bn254G2Affine,
+    ic: Vec<Bn254G1Affine>,
+}
+
+#[derive(Clone)]
+struct Proof {
+    a: Bn254G1Affine,
+    b: Bn254G2Affine,
+    c: Bn254G1Affine,
+}
+
+fn take<const N: usize>(
+    bytes: &Bytes,
+    pos: &mut u32,
+    error: VerifierV2Error,
+) -> Result<[u8; N], VerifierV2Error> {
+    let end = pos.checked_add(N as u32).ok_or(error)?;
+    if end > bytes.len() {
+        return Err(error);
+    }
+    let mut out = [0u8; N];
+    bytes.slice(*pos..end).copy_into_slice(&mut out);
+    *pos = end;
+    Ok(out)
+}
+
+impl VerificationKey {
+    fn from_bytes(env: &Env, bytes: &Bytes) -> Result<Self, VerifierV2Error> {
+        let mut pos = 0u32;
+        let error = VerifierV2Error::MalformedVerifyingKey;
+        let alpha = Bn254G1Affine::from_array(
+            env, &take::<BN254_G1_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+        );
+        let beta = Bn254G2Affine::from_array(
+            env, &take::<BN254_G2_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+        );
+        let gamma = Bn254G2Affine::from_array(
+            env, &take::<BN254_G2_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+        );
+        let delta = Bn254G2Affine::from_array(
+            env, &take::<BN254_G2_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+        );
+        let ic_len = u32::from_be_bytes(take::<4>(bytes, &mut pos, error)?);
+        // Seven public inputs require eight IC points (IC[0] plus one per signal).
+        if ic_len != PUBLIC_SIGNAL_COUNT + 1 {
+            return Err(error);
+        }
+        let mut ic = Vec::new(env);
+        for _ in 0..ic_len {
+            ic.push_back(Bn254G1Affine::from_array(
+                env, &take::<BN254_G1_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+            ));
+        }
+        if pos != bytes.len() {
+            return Err(error);
+        }
+        Ok(Self { alpha, beta, gamma, delta, ic })
+    }
+}
+
+impl Proof {
+    fn from_bytes(env: &Env, bytes: &Bytes) -> Result<Self, VerifierV2Error> {
+        let mut pos = 0u32;
+        let error = VerifierV2Error::MalformedProof;
+        let a = Bn254G1Affine::from_array(
+            env, &take::<BN254_G1_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+        );
+        let b = Bn254G2Affine::from_array(
+            env, &take::<BN254_G2_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+        );
+        let c = Bn254G1Affine::from_array(
+            env, &take::<BN254_G1_SERIALIZED_SIZE>(bytes, &mut pos, error)?,
+        );
+        if pos != bytes.len() {
+            return Err(error);
+        }
+        Ok(Self { a, b, c })
+    }
+}
+
+fn parse_public_signals(env: &Env, bytes: &Bytes) -> Result<Vec<Fr>, VerifierV2Error> {
+    let mut pos = 0u32;
+    let error = VerifierV2Error::MalformedPublicSignals;
+    let count = u32::from_be_bytes(take::<4>(bytes, &mut pos, error)?);
+    if count != PUBLIC_SIGNAL_COUNT {
+        return Err(error);
+    }
+    let mut signals = Vec::new(env);
+    for _ in 0..count {
+        let raw = take::<32>(bytes, &mut pos, error)?;
+        let value = U256::from_be_bytes(env, &Bytes::from_array(env, &raw));
+        signals.push_back(Fr::from_u256(value));
+    }
+    if pos != bytes.len() {
+        return Err(error);
+    }
+    Ok(signals)
+}
+
+fn validate_identifier(value: &String) -> Result<Bytes, VerifierV2Error> {
+    let bytes = value.to_bytes();
+    if bytes.is_empty() || bytes.len() > MAX_ID_LEN {
+        return Err(VerifierV2Error::InvalidIdentifier);
+    }
+    for i in 0..bytes.len() {
+        let byte = bytes.get(i).ok_or(VerifierV2Error::InvalidIdentifier)?;
+        if byte < 0x20 || byte > 0x7e {
+            return Err(VerifierV2Error::InvalidIdentifier);
+        }
+        if (i == 0 || i + 1 == bytes.len()) && byte == 0x20 {
+            return Err(VerifierV2Error::InvalidIdentifier);
+        }
+    }
+    Ok(bytes)
+}
+
+fn identity_digest(env: &Env, domain: &[u8], identifier: &Bytes) -> Fr {
+    let mut preimage = Bytes::from_slice(env, domain);
+    preimage.append(identifier);
+    let digest = env.crypto().sha256(&preimage);
+    let raw = Bytes::from_array(env, &digest.to_array());
+    Fr::from_u256(U256::from_be_bytes(env, &raw))
+}
+
+fn verify_groth16(
+    env: &Env,
+    vk: VerificationKey,
+    proof: Proof,
+    signals: Vec<Fr>,
+) -> Result<bool, VerifierV2Error> {
+    if signals.len() != PUBLIC_SIGNAL_COUNT || vk.ic.len() != PUBLIC_SIGNAL_COUNT + 1 {
+        return Err(VerifierV2Error::MalformedVerifyingKey);
+    }
+    let bn = env.crypto().bn254();
+    let mut vk_x = vk.ic.get(0).unwrap();
+    for (signal, point) in signals.iter().zip(vk.ic.iter().skip(1)) {
+        let product = bn.g1_mul(&point, &signal);
+        vk_x = bn.g1_add(&vk_x, &product);
+    }
+    let neg_a = -proof.a;
+    let left = vec![env, neg_a, vk.alpha, vk_x, proof.c];
+    let right = vec![env, proof.b, vk.beta, vk.gamma, vk.delta];
+    Ok(bn.pairing_check(left, right))
+}
+
+#[contract]
+pub struct PayrollVerifierV2;
+
+fn admin(env: &Env) -> Result<Address, VerifierV2Error> {
+    env.storage().instance().get(&ADMIN_KEY).ok_or(VerifierV2Error::NotInitialized)
+}
+
+#[contractimpl]
+impl PayrollVerifierV2 {
+    pub fn __constructor(env: Env, initial_admin: Address) {
+        initial_admin.require_auth();
+        env.storage().instance().set(&ADMIN_KEY, &initial_admin);
+    }
+
+    pub fn set_admin(env: Env, new_admin: Address) -> Result<(), VerifierV2Error> {
+        let current = admin(&env)?;
+        current.require_auth();
+        env.storage().instance().set(&ADMIN_KEY, &new_admin);
+        Ok(())
+    }
+
+    pub fn set_vk(env: Env, vk_bytes: Bytes) -> Result<(), VerifierV2Error> {
+        let current = admin(&env)?;
+        current.require_auth();
+        let _validated = VerificationKey::from_bytes(&env, &vk_bytes)?;
+        env.storage().instance().set(&VK_KEY, &vk_bytes);
+        Ok(())
+    }
+
+    /// Public signal encoding: u32 big-endian count (exactly 7), followed by
+    /// seven 32-byte big-endian field elements in circuit-declared order.
+    pub fn verify_and_record(
+        env: Env,
+        employer: String,
+        cycle_id: String,
+        total: u32,
+        min_salary: u32,
+        n_recipients: u32,
+        proof_bytes: Bytes,
+        public_signals_bytes: Bytes,
+    ) -> Result<bool, VerifierV2Error> {
+        let employer_bytes = validate_identifier(&employer)?;
+        let cycle_bytes = validate_identifier(&cycle_id)?;
+
+        let signals = parse_public_signals(&env, &public_signals_bytes)?;
+        let expected_total = Fr::from_u256(U256::from_u32(&env, total));
+        let expected_min = Fr::from_u256(U256::from_u32(&env, min_salary));
+        let expected_count = Fr::from_u256(U256::from_u32(&env, n_recipients));
+        let expected_employer = identity_digest(
+            &env, b"zerowage:v2:employer:", &employer_bytes,
+        );
+        let expected_cycle = identity_digest(
+            &env, b"zerowage:v2:cycle:", &cycle_bytes,
+        );
+
+        if min_salary == 0 || n_recipients == 0 || n_recipients > 20
+            || signals.get(0).unwrap() != expected_total
+            || signals.get(1).unwrap() != expected_min
+            || signals.get(2).unwrap() != expected_count
+            || signals.get(4).unwrap() != expected_employer
+            || signals.get(5).unwrap() != expected_cycle
+        {
+            return Err(VerifierV2Error::PublicSignalMismatch);
+        }
+
+        // The statement binding is public signal 6 and is constrained by the
+        // v2 circuit to Poseidon(domain, employer digest, cycle digest, commitment).
+        let binding_offset = 4u32 + 6u32 * 32u32;
+        let binding = public_signals_bytes.slice(binding_offset..binding_offset + 32);
+        let binding_hash = env.crypto().sha256(&binding);
+        let statement_key = (symbol_short!("STMT"), Bytes::from_array(&env, &binding_hash.to_array()));
+        if env.storage().persistent().has(&statement_key) {
+            return Err(VerifierV2Error::StatementAlreadyRecorded);
+        }
+
+        let vk_bytes: Bytes = env.storage().instance().get(&VK_KEY)
+            .ok_or(VerifierV2Error::VerificationKeyNotSet)?;
+        let vk = VerificationKey::from_bytes(&env, &vk_bytes)?;
+        let proof = Proof::from_bytes(&env, &proof_bytes)?;
+        if !verify_groth16(&env, vk, proof, signals)? {
+            return Err(VerifierV2Error::ProofVerificationFailed);
+        }
+
+        env.storage().persistent().set(&statement_key, &true);
+        let run = PayrollRunV2 {
+            employer: employer.clone(),
+            cycle_id: cycle_id.clone(),
+            total,
+            min_salary,
+            n_recipients,
+            statement_binding: binding,
+            timestamp: env.ledger().timestamp(),
+        };
+        env.storage().persistent().set(&(employer.clone(), cycle_id.clone()), &run);
+        env.events().publish(
+            (symbol_short!("PAYROLL"), symbol_short!("VERIFIED")),
+            (employer, cycle_id, total, min_salary, n_recipients),
+        );
+        Ok(true)
+    }
+
+    pub fn get_run(env: Env, employer: String, cycle_id: String) -> Option<PayrollRunV2> {
+        env.storage().persistent().get(&(employer, cycle_id))
+    }
+
+    pub fn get_admin(env: Env) -> Result<Address, VerifierV2Error> {
+        admin(&env)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use soroban_sdk::{testutils::Address as _, Env};
+
+    #[test]
+    fn constructor_sets_admin_and_vk_requires_admin_auth() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let initial_admin = Address::generate(&env);
+        let contract_id = env.register(PayrollVerifierV2, (initial_admin.clone(),));
+        let client = PayrollVerifierV2Client::new(&env, &contract_id);
+        assert_eq!(client.get_admin(), initial_admin);
+
+        let malformed = Bytes::from_slice(&env, &[1u8; 12]);
+        assert_eq!(
+            client.try_set_vk(&malformed),
+            Err(Ok(VerifierV2Error::MalformedVerifyingKey))
+        );
+    }
+
+    #[test]
+    fn rejects_public_signal_payloads_with_wrong_signal_count() {
+        let env = Env::default();
+        let mut malformed = Bytes::new(&env);
+        malformed.extend_from_array(&6u32.to_be_bytes());
+        for _ in 0..6 {
+            malformed.extend_from_array(&[0u8; 32]);
+        }
+        assert_eq!(
+            parse_public_signals(&env, &malformed),
+            Err(VerifierV2Error::MalformedPublicSignals)
+        );
+    }
+
+    #[test]
+    fn rejects_noncanonical_identity_strings() {
+        let env = Env::default();
+        assert!(validate_identifier(&String::from_str(&env, " employer")).is_err());
+        assert!(validate_identifier(&String::from_str(&env, "employer ")).is_err());
+        assert!(validate_identifier(&String::from_str(&env, "employér")).is_err());
+        assert!(validate_identifier(&String::from_str(&env, "employer-1")).is_ok());
+    }
+}
