@@ -34,6 +34,17 @@ template PayrollV2(n) {
     signal input cycle_digest;
     signal input statement_binding;
 
+    // Enforce an actual active-recipient count in the supported range.
+    component recipients_gt_zero = LessThan(5);
+    recipients_gt_zero.in[0] <== 0;
+    recipients_gt_zero.in[1] <== n_recipients;
+    recipients_gt_zero.out === 1;
+
+    component recipients_lte_capacity = LessThan(5);
+    recipients_lte_capacity.in[0] <== n_recipients;
+    recipients_lte_capacity.in[1] <== n + 1;
+    recipients_lte_capacity.out === 1;
+
     signal running[n + 1];
     running[0] <== 0;
     for (var i = 0; i < n; i++) {
@@ -45,6 +56,7 @@ template PayrollV2(n) {
     component geq[n];
     signal is_active[n];
     signal active_and_geq[n];
+    signal inactive_salary[n];
 
     for (var i = 0; i < n; i++) {
         lt[i] = LessThan(5);
@@ -58,6 +70,11 @@ template PayrollV2(n) {
 
         active_and_geq[i] <== is_active[i] * geq[i].out;
         active_and_geq[i] === is_active[i];
+
+        // Padded slots must be zero; otherwise hidden non-recipient amounts
+        // could contribute to total without satisfying the active salary rule.
+        inactive_salary[i] <== (1 - is_active[i]) * salaries[i];
+        inactive_salary[i] === 0;
     }
 
     component salary_hash = Poseidon(8);
