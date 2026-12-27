@@ -13,6 +13,13 @@ const ADMIN_KEY: Symbol = symbol_short!("ADMIN");
 const VK_KEY: Symbol = symbol_short!("VK");
 const MAX_ID_LEN: u32 = 128;
 const PUBLIC_SIGNAL_COUNT: u32 = 7;
+// BN254 scalar-field modulus, big-endian. Public inputs must be canonical (< r).
+const BN254_SCALAR_MODULUS: [u8; 32] = [
+    0x30, 0x64, 0x4e, 0x72, 0xe1, 0x31, 0xa0, 0x29,
+    0xb8, 0x50, 0x45, 0xb6, 0x81, 0x81, 0x58, 0x5d,
+    0x28, 0x33, 0xe8, 0x48, 0x79, 0xb9, 0x70, 0x91,
+    0x43, 0xe1, 0xf5, 0x93, 0xf0, 0x00, 0x00, 0x01,
+];
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -127,6 +134,10 @@ impl Proof {
     }
 }
 
+fn scalar_modulus(env: &Env) -> U256 {
+    U256::from_be_bytes(env, &Bytes::from_array(env, &BN254_SCALAR_MODULUS))
+}
+
 fn parse_public_signals(env: &Env, bytes: &Bytes) -> Result<Vec<Fr>, VerifierV2Error> {
     let mut pos = 0u32;
     let error = VerifierV2Error::MalformedPublicSignals;
@@ -138,6 +149,10 @@ fn parse_public_signals(env: &Env, bytes: &Bytes) -> Result<Vec<Fr>, VerifierV2E
     for _ in 0..count {
         let raw = take::<32>(bytes, &mut pos, error)?;
         let value = U256::from_be_bytes(env, &Bytes::from_array(env, &raw));
+        // Fr equality can be representation-sensitive; reject aliases >= r.
+        if value >= scalar_modulus(env) {
+            return Err(error);
+        }
         signals.push_back(Fr::from_u256(value));
     }
     if pos != bytes.len() {
@@ -168,7 +183,9 @@ fn identity_digest(env: &Env, domain: &[u8], identifier: &Bytes) -> Fr {
     preimage.append(identifier);
     let digest = env.crypto().sha256(&preimage);
     let raw = Bytes::from_array(env, &digest.to_array());
-    Fr::from_u256(U256::from_be_bytes(env, &raw))
+    let digest_int = U256::from_be_bytes(env, &raw);
+    // Match the SDK's unsigned big-endian SHA-256 reduction modulo r.
+    Fr::from_u256(digest_int.rem_euclid(&scalar_modulus(env)))
 }
 
 fn verify_groth16(
