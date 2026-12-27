@@ -293,7 +293,8 @@ mod test {
 
     #[test]
     fn pending_statement_keeps_its_original_policy_snapshot() {
-        let (env, client, _admin, alice, bob) = setup();
+        let (env, contract_id, _admin, alice, bob) = setup();
+        let client = PayrollApprovalV2Client::new(&env, &contract_id);
         let mut initial = Vec::new(&env);
         initial.push_back(alice.clone());
         initial.push_back(bob.clone());
