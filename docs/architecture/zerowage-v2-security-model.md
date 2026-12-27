@@ -93,6 +93,17 @@ Before v2 can be called complete:
 
 Do not silently replace the existing v1 artifacts. Keep v1 and v2 artifacts namespaced and versioned.
 
+## V2 verifier implementation status
+
+The separate Soroban crate is now present at `contracts/payroll-verifier/contracts/payroll-verifier-v2`. Its current source:
+- initializes and rotates an explicit administrator and requires that administrator's authorization to install a structurally parsed verification key;
+- requires exactly seven public field elements and rejects non-canonical BN254 scalar encodings at or above the scalar modulus;
+- independently hashes the exact printable-ASCII employer and cycle bytes with the documented domain prefixes, reduces each SHA-256 digest modulo the BN254 scalar modulus, and compares those values plus total, minimum salary, and recipient count against public signals 0, 1, 2, 4, and 5;
+- verifies the Groth16 pairing against a verification key with exactly eight IC points;
+- uses the circuit-constrained statement binding (signal 6) for statement-level replay protection, and records aggregate payroll metadata only after successful proof verification.
+
+This is an implementation increment, not a completed v2 release. The verifier does **not yet** call or enforce the separate `payroll-approval-v2` contract, does not require an employer/submitter authorization, does not store a verification-key version/digest with each run, and does not yet compare signal 3 to a separately submitted commitment argument (the commitment remains proof-bound and is included in the circuit-constrained statement binding). The v2 circuit has not been compiled and no v2 proving/verification artifacts have been generated. Contract compilation, Rust tests, circuit compilation, SDK tests, and end-to-end proof verification have not been confirmed in this environment. Do not deploy this crate or describe it as audited/production-ready.
+
 ## Required tests before deployment
 
 1. Unauthorized callers cannot change admin, policy, or verification key.
