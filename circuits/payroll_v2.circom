@@ -1,5 +1,6 @@
 pragma circom 2.0.0;
 
+include "node_modules/circomlib/circuits/bitify.circom";
 include "node_modules/circomlib/circuits/comparators.circom";
 include "node_modules/circomlib/circuits/poseidon.circom";
 
@@ -33,6 +34,24 @@ template PayrollV2(n) {
     signal input employer_digest;
     signal input cycle_digest;
     signal input statement_binding;
+
+    // Enforce u32 ranges inside the circuit, not only in the SDK.
+    component salary_bits[n];
+    for (var i = 0; i < n; i++) {
+        salary_bits[i] = Num2Bits(32);
+        salary_bits[i].in <== salaries[i];
+    }
+
+    component total_bits = Num2Bits(32);
+    total_bits.in <== total;
+
+    component min_salary_bits = Num2Bits(32);
+    min_salary_bits.in <== min_salary;
+
+    component min_salary_gt_zero = LessThan(32);
+    min_salary_gt_zero.in[0] <== 0;
+    min_salary_gt_zero.in[1] <== min_salary;
+    min_salary_gt_zero.out === 1;
 
     // Enforce an actual active-recipient count in the supported range.
     component recipients_gt_zero = LessThan(5);
