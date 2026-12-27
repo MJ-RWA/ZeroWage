@@ -355,6 +355,21 @@ mod test {
     }
 
     #[test]
+    fn rejects_noncanonical_bn254_field_elements() {
+        let env = Env::default();
+        let mut payload = Bytes::new(&env);
+        payload.extend_from_array(&7u32.to_be_bytes());
+        payload.extend_from_array(&BN254_SCALAR_MODULUS);
+        for _ in 1..7 {
+            payload.extend_from_array(&[0u8; 32]);
+        }
+        assert_eq!(
+            parse_public_signals(&env, &payload),
+            Err(VerifierV2Error::MalformedPublicSignals)
+        );
+    }
+
+    #[test]
     fn rejects_noncanonical_identity_strings() {
         let env = Env::default();
         assert!(validate_identifier(&String::from_str(&env, " employer")).is_err());
