@@ -15,7 +15,7 @@ function toFieldString(poseidon, values) {
 function digestToField(domain, value) {
   // Restrict identifiers to printable ASCII so Soroban can hash the exact
   // same bytes without needing Unicode normalization on-chain.
-  if (!value || value !== value.trim() || !/^[\\x20-\\x7E]+$/.test(value)) {
+  if (!value || value !== value.trim() || !/^[\x20-\x7E]+$/.test(value)) {
     throw new Error(domain + ' must be non-empty printable ASCII with no leading/trailing whitespace');
   }
   const digest = createHash('sha256')
