@@ -115,12 +115,13 @@ impl PayrollApprovalV2 {
         current_admin.require_auth();
         validate_policy(&approvers, threshold)?;
 
-        let next_version: u32 = env
+        let current_version: u32 = env
             .storage()
             .instance()
             .get(&POLICY_VERSION_KEY)
-            .unwrap_or(0)
-            .checked_add(1)
+            .unwrap_or(0u32);
+        let next_version = current_version
+            .checked_add(1u32)
             .ok_or(ApprovalError::InvalidThreshold)?;
 
         env.storage().instance().set(&APPROVERS_KEY, &approvers);
