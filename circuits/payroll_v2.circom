@@ -1,0 +1,88 @@
+pragma circom 2.0.0;
+
+include "node_modules/circomlib/circuits/comparators.circom";
+include "node_modules/circomlib/circuits/poseidon.circom";
+
+/*
+ * ZeroWage Payroll Circuit v2
+ *
+ * This is a new circuit namespace. Do not overwrite the v1/v3 source or reuse
+ * its R1CS, proving key, verification key, WASM, or generated verifier.
+ *
+ * Public signal order:
+ *   0 total
+ *   1 min_salary
+ *   2 n_recipients
+ *   3 commitment
+ *   4 employer_digest
+ *   5 cycle_digest
+ *   6 statement_binding
+ *
+ * The first four signals preserve the existing payroll constraints.
+ * employer_digest and cycle_digest bind the proof to a payroll identity.
+ * statement_binding commits to the domain tag, identity digests, and salary
+ * batch commitment so SDKs can derive one canonical statement identifier.
+ */
+template PayrollV2(n) {
+    signal input salaries[n];
+
+    signal input total;
+    signal input min_salary;
+    signal input n_recipients;
+    signal input commitment;
+    signal input employer_digest;
+    signal input cycle_digest;
+    signal input statement_binding;
+
+    signal running[n + 1];
+    running[0] <== 0;
+    for (var i = 0; i < n; i++) {
+        running[i + 1] <== running[i] + salaries[i];
+    }
+    running[n] === total;
+
+    component lt[n];
+    component geq[n];
+    signal is_active[n];
+    signal active_and_geq[n];
+
+    for (var i = 0; i < n; i++) {
+        lt[i] = LessThan(5);
+        lt[i].in[0] <== i;
+        lt[i].in[1] <== n_recipients;
+        is_active[i] <== lt[i].out;
+
+        geq[i] = GreaterEqThan(32);
+        geq[i].in[0] <== salaries[i];
+        geq[i].in[1] <== min_salary;
+
+        active_and_geq[i] <== is_active[i] * geq[i].out;
+        active_and_geq[i] === is_active[i];
+    }
+
+    component salary_hash = Poseidon(8);
+    for (var j = 0; j < 8; j++) {
+        salary_hash.inputs[j] <== salaries[j];
+    }
+    salary_hash.out === commitment;
+
+    // Domain-separated binding of employer, cycle, and salary commitment.
+    // The fixed domain tag prevents accidental reuse as an unrelated Poseidon
+    // application. SDKs must use this exact integer and field order.
+    component statement_hash = Poseidon(4);
+    statement_hash.inputs[0] <== 20261227;
+    statement_hash.inputs[1] <== employer_digest;
+    statement_hash.inputs[2] <== cycle_digest;
+    statement_hash.inputs[3] <== commitment;
+    statement_hash.out === statement_binding;
+}
+
+component main {public [
+    total,
+    min_salary,
+    n_recipients,
+    commitment,
+    employer_digest,
+    cycle_digest,
+    statement_binding
+]} = PayrollV2(20);
