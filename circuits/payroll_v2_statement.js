@@ -42,10 +42,10 @@ async function buildPayrollV2Statement(input) {
 
   let minimum;
   try { minimum = BigInt(minSalary); } catch { throw new Error('minSalary must be an integer'); }
-  if (minimum < 0n || minimum > MAX_U32) throw new Error('minSalary is outside u32 range');
+  if (minimum <= 0n || minimum > MAX_U32) throw new Error('minSalary must be a positive u32');
 
-  const nRecipients = amounts.findIndex((amount, i) => i > 0 && amount === 0n);
-  const activeCount = nRecipients === -1 ? RECIPIENT_CAPACITY : nRecipients;
+  const firstInactive = amounts.findIndex((amount) => amount === 0n);
+  const activeCount = firstInactive === -1 ? RECIPIENT_CAPACITY : firstInactive;
   if (activeCount === 0) throw new Error('at least one recipient is required');
   for (let i = 0; i < activeCount; i++) {
     if (amounts[i] < minimum) throw new Error('salary[' + i + '] is below minSalary');
