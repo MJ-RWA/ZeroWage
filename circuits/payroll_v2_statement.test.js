@@ -54,6 +54,14 @@ test('rejects malformed batch size and non-canonical identity strings', async ()
   );
   await assert.rejects(
     buildPayrollV2Statement({ employer: ' GABC123', cycleId: '2026-12', salaries, minSalary: '2800' }),
-    /leading\/trailing whitespace/
+    /printable ASCII/
+  );
+  await assert.rejects(
+    buildPayrollV2Statement({ employer: 'GÁBC123', cycleId: '2026-12', salaries, minSalary: '2800' }),
+    /printable ASCII/
+  );
+  await assert.rejects(
+    buildPayrollV2Statement({ employer: 'GABC123', cycleId: '2026-12\n', salaries, minSalary: '2800' }),
+    /printable ASCII/
   );
 });
