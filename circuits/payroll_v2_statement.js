@@ -88,4 +88,24 @@ async function buildPayrollV2Statement(input) {
   };
 }
 
-module.exports = { buildPayrollV2Statement, RECIPIENT_CAPACITY, STATEMENT_DOMAIN };
+function encodePayrollV2PublicSignals(publicSignals) {
+  if (!Array.isArray(publicSignals) || publicSignals.length !== 7) {
+    throw new Error('publicSignals must contain exactly seven field elements');
+  }
+  const encoded = publicSignals.map((value, index) => {
+    let field;
+    try { field = BigInt(value); } catch { throw new Error('publicSignals[' + index + '] must be an integer'); }
+    if (field < 0n || field >= FIELD_MODULUS) {
+      throw new Error('publicSignals[' + index + '] is outside the BN254 scalar field');
+    }
+    return Buffer.from(field.toString(16).padStart(64, '0'), 'hex');
+  });
+  return Buffer.concat([Buffer.from([0, 0, 0, 7]), ...encoded]);
+}
+
+module.exports = {
+  buildPayrollV2Statement,
+  encodePayrollV2PublicSignals,
+  RECIPIENT_CAPACITY,
+  STATEMENT_DOMAIN,
+};
