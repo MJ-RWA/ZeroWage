@@ -45,10 +45,3 @@ jobs:
       - name: Build contract WASM
         working-directory: contracts/payroll-verifier
         run: cargo build --target wasm32v1-none --release 2>&1
-
-      - name: Report test results
-        if: always()
-        run: |
-          echo "Contract: CCOEJ6QC6ZGGA2GIY72IW3MDN6LNJHQSB2XWRZR3WSLE3PVVE6QVUYAP"
-          echo "Network: Stellar Testnet"
-          echo "Circuit: payroll.circom v3 — 1,205 constraints, Groth16/BN254"
