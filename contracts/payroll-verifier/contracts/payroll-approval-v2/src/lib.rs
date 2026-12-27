@@ -11,6 +11,7 @@ const THRESHOLD_KEY: Symbol = symbol_short!("THRESH");
 const POLICY_VERSION_KEY: Symbol = symbol_short!("POLICY_V");
 
 const MAX_APPROVERS: u32 = 10;
+const MAX_STATEMENT_ID_LEN: u32 = 256;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -26,6 +27,8 @@ pub enum ApprovalError {
     NotAnApprover = 8,
     AlreadyApproved = 9,
     PolicyNotConfigured = 10,
+    InvalidStatementId = 11,
+    ApprovalAlreadyComplete = 12,
 }
 
 #[contracttype]
@@ -138,6 +141,9 @@ impl PayrollApprovalV2 {
         statement_id: Bytes,
         approver: Address,
     ) -> Result<u32, ApprovalError> {
+        if statement_id.is_empty() || statement_id.len() > MAX_STATEMENT_ID_LEN {
+            return Err(ApprovalError::InvalidStatementId);
+        }
         approver.require_auth();
 
         let key = statement_key(&env, &statement_id);
@@ -170,6 +176,9 @@ impl PayrollApprovalV2 {
             }
         };
 
+        if record.complete {
+            return Err(ApprovalError::ApprovalAlreadyComplete);
+        }
         if !record.eligible_approvers.iter().any(|address| address == approver) {
             return Err(ApprovalError::NotAnApprover);
         }
@@ -289,6 +298,30 @@ mod test {
         let status = client.get_approval_status(&statement).unwrap();
         assert!(status.complete);
         assert_eq!(status.approvals.len(), 2);
+    }
+
+    #[test]
+    fn rejects_invalid_statement_ids_and_approvals_after_completion() {
+        let (env, contract_id, _admin, alice, bob) = setup();
+        let client = PayrollApprovalV2Client::new(&env, &contract_id);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(alice.clone());
+        approvers.push_back(bob.clone());
+        client.set_policy(&approvers, &1);
+
+        let empty = Bytes::new(&env);
+        assert_eq!(
+            client.try_approve(&empty, &alice),
+            Err(Ok(ApprovalError::InvalidStatementId))
+        );
+
+        let statement = Bytes::from_slice(&env, b"completed-statement");
+        assert_eq!(client.approve(&statement, &alice), 1);
+        assert_eq!(
+            client.try_approve(&statement, &bob),
+            Err(Ok(ApprovalError::ApprovalAlreadyComplete))
+        );
+        assert_eq!(client.get_approval_status(&statement).unwrap().approvals.len(), 1);
     }
 
     #[test]
