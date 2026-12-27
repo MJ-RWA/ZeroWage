@@ -111,3 +111,23 @@ Do not silently replace the existing v1 artifacts. Keep v1 and v2 artifacts name
 ## Delivery boundary
 
 This specification is the design gate for the v2 implementation. It is not a security audit, does not establish that the current circuit already proves the listed bindings, and does not authorize a mainnet deployment. Deployment requires reproducible artifact generation, the full contract/circuit test suite, testnet integration evidence, and independent review.
+
+## V2 circuit source and public-signal contract
+
+The repository's existing `circuits/payroll.circom` / v3 generator currently exposes only four public signals, in this order: `total`, `min_salary`, `n_recipients`, and `commitment`. That circuit does **not** bind an employer or payroll cycle. It must not be treated as satisfying the v2 statement-binding invariant.
+
+The new source of record is `circuits/payroll_v2.circom`. It defines this seven-element public-signal order:
+
+| Index | Signal | Contract-side check |
+| ---: | --- | --- |
+| 0 | `total` | Equal the submitted aggregate total, in the circuit's documented integer unit |
+| 1 | `min_salary` | Equal the employer's configured minimum-pay policy |
+| 2 | `n_recipients` | Equal the submitted active-recipient count |
+| 3 | `commitment` | Equal the submitted salary-batch commitment |
+| 4 | `employer_digest` | Equal the canonical employer digest |
+| 5 | `cycle_digest` | Equal the canonical payroll-cycle digest |
+| 6 | `statement_binding` | Proof-constrained Poseidon binding of domain tag, employer digest, cycle digest, and salary commitment |
+
+The circuit uses Poseidon inputs `[20261227, employer_digest, cycle_digest, commitment]` for `statement_binding`. The integer domain tag and exact field order are protocol constants; changing either requires a new circuit version and regenerated artifacts.
+
+This commit adds circuit **source only**. It does not regenerate R1CS/WASM/proving or verification keys, and does not establish that the Soroban contract verifies this seven-signal schema. The existing v1 artifacts and four-signal circuit remain unchanged. The contract integration gate remains: parse exactly seven canonical field elements, compare indices 0–5 with the submitted statement and policy, and derive replay protection from the canonical employer/cycle/commitment tuple (not proof bytes).
