@@ -77,11 +77,27 @@ template PayrollV2(n) {
         inactive_salary[i] === 0;
     }
 
-    component salary_hash = Poseidon(8);
+    // Commit to every salary slot, not only the first eight. Poseidon(8)
+    // chunks stay within circomlib's commonly supported input width; the final
+    // chunk is zero-padded and the three chunk hashes are folded together.
+    component salary_chunk_0 = Poseidon(8);
+    component salary_chunk_1 = Poseidon(8);
+    component salary_chunk_2 = Poseidon(8);
     for (var j = 0; j < 8; j++) {
-        salary_hash.inputs[j] <== salaries[j];
+        salary_chunk_0.inputs[j] <== salaries[j];
+        salary_chunk_1.inputs[j] <== salaries[j + 8];
+        if (j < 4) {
+            salary_chunk_2.inputs[j] <== salaries[j + 16];
+        } else {
+            salary_chunk_2.inputs[j] <== 0;
+        }
     }
-    salary_hash.out === commitment;
+
+    component salary_root = Poseidon(3);
+    salary_root.inputs[0] <== salary_chunk_0.out;
+    salary_root.inputs[1] <== salary_chunk_1.out;
+    salary_root.inputs[2] <== salary_chunk_2.out;
+    salary_root.out === commitment;
 
     // Domain-separated binding of employer, cycle, and salary commitment.
     // The fixed domain tag prevents accidental reuse as an unrelated Poseidon
