@@ -13,13 +13,14 @@ function toFieldString(poseidon, values) {
 }
 
 function digestToField(domain, value) {
-  const canonical = value.normalize('NFC');
-  if (!canonical || canonical !== value.trim()) {
-    throw new Error(domain + ' must be non-empty and have no leading/trailing whitespace');
+  // Restrict identifiers to printable ASCII so Soroban can hash the exact
+  // same bytes without needing Unicode normalization on-chain.
+  if (!value || value !== value.trim() || !/^[\\x20-\\x7E]+$/.test(value)) {
+    throw new Error(domain + ' must be non-empty printable ASCII with no leading/trailing whitespace');
   }
   const digest = createHash('sha256')
     .update('zerowage:v2:' + domain + ':', 'utf8')
-    .update(canonical, 'utf8')
+    .update(value, 'ascii')
     .digest('hex');
   return (BigInt('0x' + digest) % FIELD_MODULUS).toString();
 }
