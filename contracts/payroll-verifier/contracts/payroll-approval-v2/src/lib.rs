@@ -230,20 +230,20 @@ mod test {
     use super::*;
     use soroban_sdk::{testutils::Address as _, Env};
 
-    fn setup() -> (Env, PayrollApprovalV2Client<'static>, Address, Address, Address) {
+    fn setup() -> (Env, Address, Address, Address, Address) {
         let env = Env::default();
         env.mock_all_auths();
         let admin = Address::generate(&env);
         let alice = Address::generate(&env);
         let bob = Address::generate(&env);
         let contract_id = env.register(PayrollApprovalV2, (admin.clone(),));
-        let client = PayrollApprovalV2Client::new(&env, &contract_id);
-        (env, client, admin, alice, bob)
+        (env, contract_id, admin, alice, bob)
     }
 
     #[test]
     fn policy_requires_unique_approvers_and_valid_threshold() {
-        let (env, client, _admin, alice, bob) = setup();
+        let (env, contract_id, _admin, alice, bob) = setup();
+        let client = PayrollApprovalV2Client::new(&env, &contract_id);
         let mut approvers = Vec::new(&env);
         approvers.push_back(alice.clone());
         approvers.push_back(bob.clone());
@@ -265,7 +265,8 @@ mod test {
 
     #[test]
     fn approval_requires_allowlisted_wallet_and_rejects_duplicates() {
-        let (env, client, _admin, alice, bob) = setup();
+        let (env, contract_id, _admin, alice, bob) = setup();
+        let client = PayrollApprovalV2Client::new(&env, &contract_id);
         let mut approvers = Vec::new(&env);
         approvers.push_back(alice.clone());
         approvers.push_back(bob.clone());
