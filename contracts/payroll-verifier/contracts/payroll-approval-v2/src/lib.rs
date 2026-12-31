@@ -209,6 +209,16 @@ impl PayrollApprovalV2 {
         env.storage().persistent().get(&key)
     }
 
+    /// Compact read-only view used by the verifier contract for threshold enforcement.
+    pub fn get_approval_summary(
+        env: Env,
+        statement_id: Bytes,
+    ) -> Option<(u32, u32, bool)> {
+        let key = statement_key(&env, &statement_id);
+        let record: Option<ApprovalRecord> = env.storage().persistent().get(&key);
+        record.map(|value| (value.policy_version, value.threshold, value.complete))
+    }
+
     /// Read the currently configured administrator.
     pub fn get_admin(env: Env) -> Result<Address, ApprovalError> {
         admin(&env)
