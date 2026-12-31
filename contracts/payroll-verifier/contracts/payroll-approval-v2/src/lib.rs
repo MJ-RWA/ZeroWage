@@ -309,6 +309,7 @@ mod test {
         let status = client.get_approval_status(&statement).unwrap();
         assert!(status.complete);
         assert_eq!(status.approvals.len(), 2);
+        assert_eq!(client.get_approval_summary(&statement), Some((1, 2, true)));
     }
 
     #[test]
