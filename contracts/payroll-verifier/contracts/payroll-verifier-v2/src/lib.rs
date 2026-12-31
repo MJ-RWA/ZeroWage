@@ -398,7 +398,7 @@ struct MockApprovalGate;
 
 #[contractimpl]
 impl MockApprovalGate {
-    pub fn __constructor(env: Env, summary: Option<(u32, u32, bool)>) {
+    pub fn set_summary(env: Env, summary: Option<(u32, u32, bool)>) {
         env.storage().instance().set(&symbol_short!("SUMMARY"), &summary);
     }
 
@@ -422,7 +422,8 @@ mod test {
         let admin = Address::generate(&env);
         let submitter = Address::generate(&env);
         let verifier_id = env.register(PayrollVerifierV2, (admin.clone(),));
-        let approval_id = env.register(MockApprovalGate, (None::<(u32, u32, bool)>,));
+        let approval_id = env.register(MockApprovalGate, ());
+        MockApprovalGateClient::new(&env, &approval_id).set_summary(&None);
         let client = PayrollVerifierV2Client::new(&env, &verifier_id);
         client.set_approval_contract(&approval_id);
 
@@ -468,7 +469,8 @@ mod test {
         let admin = Address::generate(&env);
         let submitter = Address::generate(&env);
         let verifier_id = env.register(PayrollVerifierV2, (admin,));
-        let approval_id = env.register(MockApprovalGate, (Some((3u32, 2u32, true)),));
+        let approval_id = env.register(MockApprovalGate, ());
+        MockApprovalGateClient::new(&env, &approval_id).set_summary(&Some((3u32, 2u32, true)));
         let client = PayrollVerifierV2Client::new(&env, &verifier_id);
         client.set_approval_contract(&approval_id);
 
