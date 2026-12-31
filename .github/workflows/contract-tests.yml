@@ -60,3 +60,9 @@ jobs:
         run: |
           npm ci
           npm run test:v2
+
+      - name: Compile v2 Circom circuit
+        working-directory: circuits
+        run: |
+          mkdir -p "$RUNNER_TEMP/zerowage-v2-circuit"
+          npx --yes circom2@0.2.23 payroll_v2.circom --r1cs --wasm --sym -o "$RUNNER_TEMP/zerowage-v2-circuit" -l node_modules
