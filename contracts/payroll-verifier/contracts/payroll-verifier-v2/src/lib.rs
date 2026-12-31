@@ -474,6 +474,38 @@ mod test {
     }
 
     #[test]
+    fn verification_key_updates_are_versioned_and_fingerprinted() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let contract_id = env.register(PayrollVerifierV2, (admin,));
+        let client = PayrollVerifierV2Client::new(&env, &contract_id);
+
+        // All-zero affine encodings represent the point at infinity. This
+        // fixture validates the VK byte layout, not a usable production key.
+        let mut vk = Bytes::new(&env);
+        vk.extend_from_array(&[0u8; BN254_G1_SERIALIZED_SIZE]);
+        vk.extend_from_array(&[0u8; BN254_G2_SERIALIZED_SIZE]);
+        vk.extend_from_array(&[0u8; BN254_G2_SERIALIZED_SIZE]);
+        vk.extend_from_array(&[0u8; BN254_G2_SERIALIZED_SIZE]);
+        vk.extend_from_array(&(PUBLIC_SIGNAL_COUNT + 1).to_be_bytes());
+        for _ in 0..(PUBLIC_SIGNAL_COUNT + 1) {
+            vk.extend_from_array(&[0u8; BN254_G1_SERIALIZED_SIZE]);
+        }
+
+        client.set_vk(&vk);
+        let first = client.get_verification_key_metadata().unwrap();
+        assert_eq!(first.0, 1);
+        let digest = env.crypto().sha256(&vk);
+        assert_eq!(first.1, Bytes::from_array(&env, &digest.to_array()));
+
+        client.set_vk(&vk);
+        let second = client.get_verification_key_metadata().unwrap();
+        assert_eq!(second.0, 2);
+        assert_eq!(second.1, first.1);
+    }
+
+    #[test]
     fn rejects_public_signal_payloads_with_wrong_signal_count() {
         let env = Env::default();
         let mut malformed = Bytes::new(&env);
