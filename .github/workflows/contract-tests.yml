@@ -2,7 +2,7 @@ name: Soroban Contract Tests
 
 on:
   push:
-    branches: [ main, feat/zerowage-v2-verifier ]
+    branches: [ main, feat/zerowage-v2-verifier, 'ci/**' ]
     paths:
       - 'contracts/**'
       - 'circuits/**'
@@ -60,6 +60,7 @@ jobs:
         run: |
           npm ci
           npm run test:v2
+          npm install --no-save --package-lock=false snarkjs@0.7.5
 
       - name: Compile v2 Circom circuit
         working-directory: circuits
@@ -70,3 +71,7 @@ jobs:
       - name: Generate and validate v2 witness
         working-directory: circuits
         run: node test_v2_witness.js "$RUNNER_TEMP/zerowage-v2-circuit"
+
+      - name: Generate and verify v2 Groth16 proof
+        working-directory: circuits
+        run: node test_v2_groth16.js "$RUNNER_TEMP/zerowage-v2-circuit"
