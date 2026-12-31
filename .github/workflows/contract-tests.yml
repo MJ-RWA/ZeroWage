@@ -11,6 +11,7 @@ on:
     branches: [ main ]
     paths:
       - 'contracts/**'
+      - 'circuits/**'
       - '.github/workflows/contract-tests.yml'
   workflow_dispatch:
 
