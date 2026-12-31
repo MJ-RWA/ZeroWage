@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const { buildPoseidon } = require('circomlibjs');
 
 const RECIPIENT_CAPACITY = 20;
+const MAX_IDENTIFIER_BYTES = 128;
 const MAX_U32 = (1n << 32n) - 1n;
 const STATEMENT_DOMAIN = 20261227n;
 const FIELD_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
@@ -17,6 +18,10 @@ function digestToField(domain, value) {
   // same bytes without needing Unicode normalization on-chain.
   if (!value || value !== value.trim() || !/^[\x20-\x7E]+$/.test(value)) {
     throw new Error(domain + ' must be non-empty printable ASCII with no leading/trailing whitespace');
+  }
+  // Match the verifier's maximum identifier length before hashing on-chain.
+  if (Buffer.byteLength(value, 'ascii') > MAX_IDENTIFIER_BYTES) {
+    throw new Error(domain + ' must be at most 128 ASCII bytes');
   }
   const digest = createHash('sha256')
     .update('zerowage:v2:' + domain + ':', 'utf8')
@@ -88,4 +93,41 @@ async function buildPayrollV2Statement(input) {
   };
 }
 
-module.exports = { buildPayrollV2Statement, RECIPIENT_CAPACITY, STATEMENT_DOMAIN };
+function encodePayrollV2ApprovalStatement(publicSignals) {
+  if (!Array.isArray(publicSignals) || publicSignals.length !== 7) {
+    throw new Error('publicSignals must contain exactly seven field elements');
+  }
+  const fields = [publicSignals[4], publicSignals[5], publicSignals[3], publicSignals[6]];
+  const encoded = fields.map((value, index) => {
+    let field;
+    try { field = BigInt(value); } catch { throw new Error('approval field[' + index + '] must be an integer'); }
+    if (field < 0n || field >= FIELD_MODULUS) {
+      throw new Error('approval field[' + index + '] is outside the BN254 scalar field');
+    }
+    return Buffer.from(field.toString(16).padStart(64, '0'), 'hex');
+  });
+  return Buffer.concat([Buffer.from('zerowage:v2:statement:', 'ascii'), ...encoded]);
+}
+
+function encodePayrollV2PublicSignals(publicSignals) {
+  if (!Array.isArray(publicSignals) || publicSignals.length !== 7) {
+    throw new Error('publicSignals must contain exactly seven field elements');
+  }
+  const encoded = publicSignals.map((value, index) => {
+    let field;
+    try { field = BigInt(value); } catch { throw new Error('publicSignals[' + index + '] must be an integer'); }
+    if (field < 0n || field >= FIELD_MODULUS) {
+      throw new Error('publicSignals[' + index + '] is outside the BN254 scalar field');
+    }
+    return Buffer.from(field.toString(16).padStart(64, '0'), 'hex');
+  });
+  return Buffer.concat([Buffer.from([0, 0, 0, 7]), ...encoded]);
+}
+
+module.exports = {
+  buildPayrollV2Statement,
+  encodePayrollV2PublicSignals,
+  encodePayrollV2ApprovalStatement,
+  RECIPIENT_CAPACITY,
+  STATEMENT_DOMAIN,
+};

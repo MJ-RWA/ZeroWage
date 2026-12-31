@@ -2,14 +2,16 @@ name: Soroban Contract Tests
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/zerowage-v2-verifier ]
     paths:
       - 'contracts/**'
+      - 'circuits/**'
       - '.github/workflows/contract-tests.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'contracts/**'
+      - 'circuits/**'
       - '.github/workflows/contract-tests.yml'
   workflow_dispatch:
 
@@ -45,3 +47,16 @@ jobs:
       - name: Build contract WASM
         working-directory: contracts/payroll-verifier
         run: cargo build --target wasm32v1-none --release 2>&1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: circuits/package-lock.json
+
+      - name: Run v2 statement SDK tests
+        working-directory: circuits
+        run: |
+          npm ci
+          npm run test:v2
