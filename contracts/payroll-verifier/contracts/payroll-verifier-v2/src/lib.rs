@@ -413,8 +413,8 @@ mod test {
         signals.extend_from_array(&one);
         signals.extend_from_array(&one);
         signals.extend_from_array(&[0u8; 32]);
-        signals.extend_from_array(&employer_digest.to_u256().to_be_bytes());
-        signals.extend_from_array(&cycle_digest.to_u256().to_be_bytes());
+        signals.extend_from_array(&employer_digest.to_bytes().to_array());
+        signals.extend_from_array(&cycle_digest.to_bytes().to_array());
         signals.extend_from_array(&[0u8; 32]);
 
         let result = client.try_verify_and_record(
