@@ -88,6 +88,22 @@ async function buildPayrollV2Statement(input) {
   };
 }
 
+function encodePayrollV2ApprovalStatement(publicSignals) {
+  if (!Array.isArray(publicSignals) || publicSignals.length !== 7) {
+    throw new Error('publicSignals must contain exactly seven field elements');
+  }
+  const fields = [publicSignals[4], publicSignals[5], publicSignals[3], publicSignals[6]];
+  const encoded = fields.map((value, index) => {
+    let field;
+    try { field = BigInt(value); } catch { throw new Error('approval field[' + index + '] must be an integer'); }
+    if (field < 0n || field >= FIELD_MODULUS) {
+      throw new Error('approval field[' + index + '] is outside the BN254 scalar field');
+    }
+    return Buffer.from(field.toString(16).padStart(64, '0'), 'hex');
+  });
+  return Buffer.concat([Buffer.from('zerowage:v2:statement:', 'ascii'), ...encoded]);
+}
+
 function encodePayrollV2PublicSignals(publicSignals) {
   if (!Array.isArray(publicSignals) || publicSignals.length !== 7) {
     throw new Error('publicSignals must contain exactly seven field elements');
@@ -106,6 +122,7 @@ function encodePayrollV2PublicSignals(publicSignals) {
 module.exports = {
   buildPayrollV2Statement,
   encodePayrollV2PublicSignals,
+  encodePayrollV2ApprovalStatement,
   RECIPIENT_CAPACITY,
   STATEMENT_DOMAIN,
 };
