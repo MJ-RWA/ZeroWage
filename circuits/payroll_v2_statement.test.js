@@ -102,3 +102,15 @@ test('approval statement identifier uses the canonical employer/cycle/commitment
   assert.equal(BigInt('0x' + statementId.subarray(86, 118).toString('hex')).toString(), result.commitment);
   assert.equal(BigInt('0x' + statementId.subarray(118, 150).toString('hex')).toString(), result.statement_binding);
 });
+
+ 
+test('rejects employer and cycle identifiers above the verifier byte limit', async () => {
+  await assert.rejects(
+    buildPayrollV2Statement({ employer: 'E'.repeat(129), cycleId: '2026-12', salaries, minSalary: '2800' }),
+    /at most 128 ASCII bytes/
+  );
+  await assert.rejects(
+    buildPayrollV2Statement({ employer: 'GABC123', cycleId: 'C'.repeat(129), salaries, minSalary: '2800' }),
+    /at most 128 ASCII bytes/
+  );
+});

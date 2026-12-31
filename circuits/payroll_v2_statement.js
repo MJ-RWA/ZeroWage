@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const { buildPoseidon } = require('circomlibjs');
 
 const RECIPIENT_CAPACITY = 20;
+const MAX_IDENTIFIER_BYTES = 128;
 const MAX_U32 = (1n << 32n) - 1n;
 const STATEMENT_DOMAIN = 20261227n;
 const FIELD_MODULUS = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
@@ -17,6 +18,10 @@ function digestToField(domain, value) {
   // same bytes without needing Unicode normalization on-chain.
   if (!value || value !== value.trim() || !/^[\x20-\x7E]+$/.test(value)) {
     throw new Error(domain + ' must be non-empty printable ASCII with no leading/trailing whitespace');
+  }
+  // Match the verifier's maximum identifier length before hashing on-chain.
+  if (Buffer.byteLength(value, 'ascii') > MAX_IDENTIFIER_BYTES) {
+    throw new Error(domain + ' must be at most 128 ASCII bytes');
   }
   const digest = createHash('sha256')
     .update('zerowage:v2:' + domain + ':', 'utf8')
