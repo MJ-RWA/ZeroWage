@@ -12,8 +12,8 @@ const salaries = [
   '0', '0', '0', '0', '0',
 ];
 
-function runWitness(generator, inputPath, witnessPath) {
-  return spawnSync(process.execPath, [generator, inputPath, witnessPath], {
+function runWitness(generator, wasmPath, inputPath, witnessPath) {
+  return spawnSync(process.execPath, [generator, wasmPath, inputPath, witnessPath], {
     encoding: 'utf8',
   });
 }
@@ -24,9 +24,11 @@ async function main() {
     throw new Error('Usage: node test_v2_witness.js <circom-output-directory>');
   }
 
-  const generator = path.join(outputDir, 'payroll_v2_js', 'generate_witness.js');
-  if (!fs.existsSync(generator)) {
-    throw new Error('Circom witness generator not found: ' + generator);
+  const jsDir = path.join(outputDir, 'payroll_v2_js');
+  const generator = path.join(jsDir, 'generate_witness.js');
+  const wasmPath = path.join(jsDir, 'payroll_v2.wasm');
+  if (!fs.existsSync(generator) || !fs.existsSync(wasmPath)) {
+    throw new Error('Circom witness generator or WASM file not found in: ' + jsDir);
   }
 
   const statement = await buildPayrollV2Statement({
@@ -53,7 +55,7 @@ async function main() {
     const witnessPath = path.join(tempDir, 'valid.wtns');
     fs.writeFileSync(inputPath, JSON.stringify(input));
 
-    const valid = runWitness(generator, inputPath, witnessPath);
+    const valid = runWitness(generator, wasmPath, inputPath, witnessPath);
     if (valid.status !== 0) {
       throw new Error('Valid v2 witness generation failed:\n' + valid.stdout + '\n' + valid.stderr);
     }
@@ -67,7 +69,7 @@ async function main() {
     const invalidWitnessPath = path.join(tempDir, 'invalid.wtns');
     fs.writeFileSync(invalidInputPath, JSON.stringify(invalidInput));
 
-    const invalid = runWitness(generator, invalidInputPath, invalidWitnessPath);
+    const invalid = runWitness(generator, wasmPath, invalidInputPath, invalidWitnessPath);
     if (invalid.status === 0) {
       throw new Error('Circuit accepted an active salary below min_salary');
     }
