@@ -406,6 +406,19 @@ impl MockApprovalGate {
     }
 }
 
+#[contract]
+struct MockApprovalGateComplete;
+
+#[contractimpl]
+impl MockApprovalGateComplete {
+    pub fn get_approval_summary(
+        _env: Env,
+        _statement_id: Bytes,
+    ) -> Option<(u32, u32, bool)> {
+        Some((3, 2, true))
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -455,6 +468,53 @@ mod test {
             &signals,
         );
         assert_eq!(result, Err(Ok(VerifierV2Error::ApprovalMissing)));
+    }
+
+    #[test]
+    fn verifier_accepts_completed_approval_snapshot_before_loading_vk() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let admin = Address::generate(&env);
+        let submitter = Address::generate(&env);
+        let verifier_id = env.register(PayrollVerifierV2, (admin,));
+        let approval_id = env.register(MockApprovalGateComplete, ());
+        let client = PayrollVerifierV2Client::new(&env, &verifier_id);
+        client.set_approval_contract(&approval_id);
+
+        let employer = String::from_str(&env, "GABC123");
+        let cycle = String::from_str(&env, "2026-12");
+        let employer_digest = identity_digest(
+            &env, b"zerowage:v2:employer:", &validate_identifier(&employer).unwrap(),
+        );
+        let cycle_digest = identity_digest(
+            &env, b"zerowage:v2:cycle:", &validate_identifier(&cycle).unwrap(),
+        );
+
+        let mut signals = Bytes::new(&env);
+        signals.extend_from_array(&7u32.to_be_bytes());
+        signals.extend_from_array(&[0u8; 32]);
+        let mut one = [0u8; 32];
+        one[31] = 1;
+        signals.extend_from_array(&one);
+        signals.extend_from_array(&one);
+        signals.extend_from_array(&[0u8; 32]);
+        signals.extend_from_array(&employer_digest.to_bytes().to_array());
+        signals.extend_from_array(&cycle_digest.to_bytes().to_array());
+        signals.extend_from_array(&[0u8; 32]);
+
+        let result = client.try_verify_and_record(
+            &submitter,
+            &employer,
+            &cycle,
+            &0,
+            &1,
+            &1,
+            &Bytes::new(&env),
+            &signals,
+        );
+        // Completed approval passes the gate; the next fail-closed check is
+        // the intentionally unconfigured verification key.
+        assert_eq!(result, Err(Ok(VerifierV2Error::VerificationKeyNotSet)));
     }
 
     #[test]
