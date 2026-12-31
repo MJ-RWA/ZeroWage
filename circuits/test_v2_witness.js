@@ -51,30 +51,72 @@ async function main() {
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerowage-v2-witness-'));
   try {
-    const inputPath = path.join(tempDir, 'valid-input.json');
-    const witnessPath = path.join(tempDir, 'valid.wtns');
-    fs.writeFileSync(inputPath, JSON.stringify(input));
+    const validInputPath = path.join(tempDir, 'valid-input.json');
+    const validWitnessPath = path.join(tempDir, 'valid.wtns');
+    fs.writeFileSync(validInputPath, JSON.stringify(input));
 
-    const valid = runWitness(generator, wasmPath, inputPath, witnessPath);
+    const valid = runWitness(generator, wasmPath, validInputPath, validWitnessPath);
     if (valid.status !== 0) {
       throw new Error('Valid v2 witness generation failed:\n' + valid.stdout + '\n' + valid.stderr);
     }
-    if (!fs.existsSync(witnessPath) || fs.statSync(witnessPath).size === 0) {
+    if (!fs.existsSync(validWitnessPath) || fs.statSync(validWitnessPath).size === 0) {
       throw new Error('Witness generator returned success without producing a witness');
     }
 
-    // A salary below the public minimum must make the circuit unsatisfiable.
-    const invalidInput = { ...input, min_salary: '2801' };
-    const invalidInputPath = path.join(tempDir, 'invalid-input.json');
-    const invalidWitnessPath = path.join(tempDir, 'invalid.wtns');
-    fs.writeFileSync(invalidInputPath, JSON.stringify(invalidInput));
+    const invalidCases = [
+      {
+        name: 'under-minimum salary',
+        mutate: (value) => ({ ...value, min_salary: '2801' }),
+      },
+      {
+        name: 'incorrect total',
+        mutate: (value) => ({ ...value, total: String(BigInt(value.total) + 1n) }),
+      },
+      {
+        name: 'incorrect recipient count',
+        mutate: (value) => ({ ...value, n_recipients: '4' }),
+      },
+      {
+        name: 'tampered salary commitment',
+        mutate: (value) => ({ ...value, commitment: String(BigInt(value.commitment) + 1n) }),
+      },
+      {
+        name: 'tampered employer digest',
+        mutate: (value) => ({ ...value, employer_digest: String(BigInt(value.employer_digest) + 1n) }),
+      },
+      {
+        name: 'tampered cycle digest',
+        mutate: (value) => ({ ...value, cycle_digest: String(BigInt(value.cycle_digest) + 1n) }),
+      },
+      {
+        name: 'tampered statement binding',
+        mutate: (value) => ({ ...value, statement_binding: String(BigInt(value.statement_binding) + 1n) }),
+      },
+      {
+        name: 'nonzero inactive salary slot',
+        mutate: (value) => {
+          const changed = { ...value, salaries: value.salaries.slice() };
+          changed.salaries[5] = '1';
+          return changed;
+        },
+      },
+    ];
 
-    const invalid = runWitness(generator, wasmPath, invalidInputPath, invalidWitnessPath);
-    if (invalid.status === 0) {
-      throw new Error('Circuit accepted an active salary below min_salary');
+    for (let index = 0; index < invalidCases.length; index++) {
+      const invalidCase = invalidCases[index];
+      const invalidInputPath = path.join(tempDir, 'invalid-' + index + '.json');
+      const invalidWitnessPath = path.join(tempDir, 'invalid-' + index + '.wtns');
+      fs.writeFileSync(invalidInputPath, JSON.stringify(invalidCase.mutate(input)));
+
+      const result = runWitness(generator, wasmPath, invalidInputPath, invalidWitnessPath);
+      if (result.status === 0) {
+        throw new Error('Circuit accepted invalid case: ' + invalidCase.name);
+      }
     }
 
-    process.stdout.write('Valid v2 witness generated; below-minimum witness rejected.\n');
+    process.stdout.write(
+      'Valid v2 witness generated; ' + invalidCases.length + ' adversarial witness cases rejected.\n'
+    );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
