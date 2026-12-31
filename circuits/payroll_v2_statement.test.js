@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildPayrollV2Statement, encodePayrollV2PublicSignals } = require('./payroll_v2_statement');
+const { buildPayrollV2Statement, encodePayrollV2PublicSignals, encodePayrollV2ApprovalStatement } = require('./payroll_v2_statement');
 
 const salaries = [
   '3000', '4500', '2800', '5000', '3200',
@@ -84,4 +84,21 @@ test('encodes the seven public signals in the verifier wire format', async () =>
 test('rejects malformed public-signal arrays and out-of-field values', () => {
   assert.throws(() => encodePayrollV2PublicSignals(['1']), /exactly seven/);
   assert.throws(() => encodePayrollV2PublicSignals(['-1', '0', '0', '0', '0', '0', '0']), /outside the BN254/);
+});
+
+
+test('approval statement identifier uses the canonical employer/cycle/commitment/binding order', async () => {
+  const result = await buildPayrollV2Statement({
+    employer: 'GABC123',
+    cycleId: '2026-12',
+    salaries,
+    minSalary: '2800',
+  });
+  const statementId = encodePayrollV2ApprovalStatement(result.publicSignals);
+  assert.equal(statementId.subarray(0, 23).toString('ascii'), 'zerowage:v2:statement:');
+  assert.equal(statementId.length, 23 + 4 * 32);
+  assert.equal(BigInt('0x' + statementId.subarray(23, 55).toString('hex')).toString(), result.employer_digest);
+  assert.equal(BigInt('0x' + statementId.subarray(55, 87).toString('hex')).toString(), result.cycle_digest);
+  assert.equal(BigInt('0x' + statementId.subarray(87, 119).toString('hex')).toString(), result.commitment);
+  assert.equal(BigInt('0x' + statementId.subarray(119, 151).toString('hex')).toString(), result.statement_binding);
 });
