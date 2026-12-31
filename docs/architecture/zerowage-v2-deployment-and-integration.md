@@ -32,7 +32,7 @@ The legacy v1 verifier is not migrated or modified by this flow.
 
 - Approvers should review the payroll metadata and statement commitment off-chain before approving the canonical statement ID. The contract only enforces the canonical identifier and wallet authorization; it does not provide a human-readable approval interface.
 - A policy update does not alter an approval record after its first approval; that record retains its snapshotted approver set and threshold.
-- The current verifier stores a boolean statement nullifier and payroll metadata. It does not yet persist a verification-key version or key digest with each run.
+- The current verifier stores a boolean statement nullifier, payroll metadata, and the verification-key version plus SHA-256 digest used for the run.
 - The current source does not expose a separate commitment argument in `verify_and_record`; signal 3 is proof-bound and included in the circuit's statement binding.
 - No v2 circuit artifacts, end-to-end proof fixtures, deployment IDs, or production audit evidence are included here.
 - Do not deploy until Rust tests, WASM builds, Circom compilation, SDK tests, and an end-to-end proof/approval integration test pass against the exact generated verification key.
