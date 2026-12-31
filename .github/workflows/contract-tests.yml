@@ -5,6 +5,7 @@ on:
     branches: [ main, feat/zerowage-v2-verifier ]
     paths:
       - 'contracts/**'
+      - 'circuits/**'
       - '.github/workflows/contract-tests.yml'
   pull_request:
     branches: [ main ]
