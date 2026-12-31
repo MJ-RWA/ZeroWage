@@ -11,6 +11,8 @@ use soroban_sdk::{
 
 const ADMIN_KEY: Symbol = symbol_short!("ADMIN");
 const VK_KEY: Symbol = symbol_short!("VK");
+const VK_VERSION_KEY: Symbol = symbol_short!("VK_VER");
+const VK_DIGEST_KEY: Symbol = symbol_short!("VK_HASH");
 const APPROVAL_CONTRACT_KEY: Symbol = symbol_short!("APPR_CON");
 const MAX_ID_LEN: u32 = 128;
 const PUBLIC_SIGNAL_COUNT: u32 = 7;
@@ -50,6 +52,8 @@ pub struct PayrollRunV2 {
     pub min_salary: u32,
     pub n_recipients: u32,
     pub statement_binding: Bytes,
+    pub verification_key_version: u32,
+    pub verification_key_digest: Bytes,
     pub timestamp: u64,
 }
 
@@ -238,7 +242,15 @@ impl PayrollVerifierV2 {
         let current = admin(&env)?;
         current.require_auth();
         let _validated = VerificationKey::from_bytes(&env, &vk_bytes)?;
+        let current_version: u32 = env.storage().instance().get(&VK_VERSION_KEY).unwrap_or(0u32);
+        let next_version = current_version
+            .checked_add(1u32)
+            .ok_or(VerifierV2Error::MalformedVerifyingKey)?;
+        let digest = env.crypto().sha256(&vk_bytes);
+        let digest_bytes = Bytes::from_array(&env, &digest.to_array());
         env.storage().instance().set(&VK_KEY, &vk_bytes);
+        env.storage().instance().set(&VK_VERSION_KEY, &next_version);
+        env.storage().instance().set(&VK_DIGEST_KEY, &digest_bytes);
         Ok(())
     }
 
@@ -333,6 +345,10 @@ impl PayrollVerifierV2 {
 
         let vk_bytes: Bytes = env.storage().instance().get(&VK_KEY)
             .ok_or(VerifierV2Error::VerificationKeyNotSet)?;
+        let vk_version: u32 = env.storage().instance().get(&VK_VERSION_KEY)
+            .ok_or(VerifierV2Error::VerificationKeyNotSet)?;
+        let vk_digest: Bytes = env.storage().instance().get(&VK_DIGEST_KEY)
+            .ok_or(VerifierV2Error::VerificationKeyNotSet)?;
         let vk = VerificationKey::from_bytes(&env, &vk_bytes)?;
         let proof = Proof::from_bytes(&env, &proof_bytes)?;
         if !verify_groth16(&env, vk, proof, signals)? {
@@ -347,6 +363,8 @@ impl PayrollVerifierV2 {
             min_salary,
             n_recipients,
             statement_binding: binding,
+            verification_key_version: vk_version,
+            verification_key_digest: vk_digest,
             timestamp: env.ledger().timestamp(),
         };
         env.storage().persistent().set(&(employer.clone(), cycle_id.clone()), &run);
@@ -363,6 +381,15 @@ impl PayrollVerifierV2 {
 
     pub fn get_admin(env: Env) -> Result<Address, VerifierV2Error> {
         admin(&env)
+    }
+
+    pub fn get_verification_key_metadata(env: Env) -> Option<(u32, Bytes)> {
+        let version: Option<u32> = env.storage().instance().get(&VK_VERSION_KEY);
+        let digest: Option<Bytes> = env.storage().instance().get(&VK_DIGEST_KEY);
+        match (version, digest) {
+            (Some(v), Some(d)) => Some((v, d)),
+            _ => None,
+        }
     }
 }
 
