@@ -95,10 +95,10 @@ test('approval statement identifier uses the canonical employer/cycle/commitment
     minSalary: '2800',
   });
   const statementId = encodePayrollV2ApprovalStatement(result.publicSignals);
-  assert.equal(statementId.subarray(0, 23).toString('ascii'), 'zerowage:v2:statement:');
-  assert.equal(statementId.length, 23 + 4 * 32);
-  assert.equal(BigInt('0x' + statementId.subarray(23, 55).toString('hex')).toString(), result.employer_digest);
-  assert.equal(BigInt('0x' + statementId.subarray(55, 87).toString('hex')).toString(), result.cycle_digest);
-  assert.equal(BigInt('0x' + statementId.subarray(87, 119).toString('hex')).toString(), result.commitment);
-  assert.equal(BigInt('0x' + statementId.subarray(119, 151).toString('hex')).toString(), result.statement_binding);
+  assert.equal(statementId.subarray(0, 21).toString('ascii'), 'zerowage:v2:statement:');
+  assert.equal(statementId.length, 21 + 4 * 32);
+  assert.equal(BigInt('0x' + statementId.subarray(21, 53).toString('hex')).toString(), result.employer_digest);
+  assert.equal(BigInt('0x' + statementId.subarray(53, 85).toString('hex')).toString(), result.cycle_digest);
+  assert.equal(BigInt('0x' + statementId.subarray(85, 117).toString('hex')).toString(), result.commitment);
+  assert.equal(BigInt('0x' + statementId.subarray(117, 149).toString('hex')).toString(), result.statement_binding);
 });
