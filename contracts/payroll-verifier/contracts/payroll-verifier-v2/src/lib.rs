@@ -6,11 +6,12 @@ use soroban_sdk::{
         Bn254G1Affine, Bn254G2Affine, Fr,
         BN254_G1_SERIALIZED_SIZE, BN254_G2_SERIALIZED_SIZE,
     },
-    vec, Address, Bytes, Env, String, Symbol, Vec, U256,
+    vec, Address, Bytes, Env, IntoVal, String, Symbol, Vec, U256,
 };
 
 const ADMIN_KEY: Symbol = symbol_short!("ADMIN");
 const VK_KEY: Symbol = symbol_short!("VK");
+const APPROVAL_CONTRACT_KEY: Symbol = symbol_short!("APPR_CON");
 const MAX_ID_LEN: u32 = 128;
 const PUBLIC_SIGNAL_COUNT: u32 = 7;
 // BN254 scalar-field modulus, big-endian. Public inputs must be canonical (< r).
@@ -35,6 +36,9 @@ pub enum VerifierV2Error {
     PublicSignalMismatch = 8,
     ProofVerificationFailed = 9,
     StatementAlreadyRecorded = 10,
+    ApprovalContractNotSet = 11,
+    ApprovalMissing = 12,
+    ApprovalThresholdNotMet = 13,
 }
 
 #[contracttype]
@@ -238,10 +242,22 @@ impl PayrollVerifierV2 {
         Ok(())
     }
 
+    /// Configure the separately deployed wallet-authenticated approval gate.
+    pub fn set_approval_contract(
+        env: Env,
+        approval_contract: Address,
+    ) -> Result<(), VerifierV2Error> {
+        let current = admin(&env)?;
+        current.require_auth();
+        env.storage().instance().set(&APPROVAL_CONTRACT_KEY, &approval_contract);
+        Ok(())
+    }
+
     /// Public signal encoding: u32 big-endian count (exactly 7), followed by
     /// seven 32-byte big-endian field elements in circuit-declared order.
     pub fn verify_and_record(
         env: Env,
+        submitter: Address,
         employer: String,
         cycle_id: String,
         total: u32,
@@ -250,6 +266,7 @@ impl PayrollVerifierV2 {
         proof_bytes: Bytes,
         public_signals_bytes: Bytes,
     ) -> Result<bool, VerifierV2Error> {
+        submitter.require_auth();
         let employer_bytes = validate_identifier(&employer)?;
         let cycle_bytes = validate_identifier(&cycle_id)?;
 
@@ -276,13 +293,43 @@ impl PayrollVerifierV2 {
 
         // The statement binding is public signal 6 and is constrained by the
         // v2 circuit to Poseidon(domain, employer digest, cycle digest, commitment).
-        let binding_offset = 4u32 + 6u32 * 32u32;
-        let binding = public_signals_bytes.slice(binding_offset..binding_offset + 32);
-        let binding_hash = env.crypto().sha256(&binding);
-        let statement_key = (symbol_short!("STMT"), Bytes::from_array(&env, &binding_hash.to_array()));
+        // Canonical approval identifier: domain prefix plus employer digest,
+        // cycle digest, salary commitment, and the circuit-constrained binding.
+        let mut statement_id = Bytes::from_slice(&env, b"zerowage:v2:statement:");
+        statement_id.append(&public_signals_bytes.slice(4 + 4 * 32..4 + 5 * 32));
+        statement_id.append(&public_signals_bytes.slice(4 + 5 * 32..4 + 6 * 32));
+        statement_id.append(&public_signals_bytes.slice(4 + 3 * 32..4 + 4 * 32));
+        statement_id.append(&public_signals_bytes.slice(4 + 6 * 32..4 + 7 * 32));
+        let statement_hash = env.crypto().sha256(&statement_id);
+        let statement_key = (
+            symbol_short!("STMT"),
+            Bytes::from_array(&env, &statement_hash.to_array()),
+        );
         if env.storage().persistent().has(&statement_key) {
             return Err(VerifierV2Error::StatementAlreadyRecorded);
         }
+
+        // Fail closed until the separately deployed approval contract reports
+        // that this exact canonical statement has met its snapshotted threshold.
+        let approval_contract: Address = env.storage().instance()
+            .get(&APPROVAL_CONTRACT_KEY)
+            .ok_or(VerifierV2Error::ApprovalContractNotSet)?;
+        let approval_summary: Option<(u32, u32, bool)> = env.invoke_contract(
+            &approval_contract,
+            &Symbol::new(&env, "get_approval_summary"),
+            (statement_id.clone(),).into_val(&env),
+        );
+        match approval_summary {
+            None => return Err(VerifierV2Error::ApprovalMissing),
+            Some((_policy_version, threshold, complete)) => {
+                if threshold == 0 || !complete {
+                    return Err(VerifierV2Error::ApprovalThresholdNotMet);
+                }
+            }
+        }
+
+        let binding_offset = 4u32 + 6u32 * 32u32;
+        let binding = public_signals_bytes.slice(binding_offset..binding_offset + 32);
 
         let vk_bytes: Bytes = env.storage().instance().get(&VK_KEY)
             .ok_or(VerifierV2Error::VerificationKeyNotSet)?;
