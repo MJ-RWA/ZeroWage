@@ -2,14 +2,16 @@ name: Soroban Contract Tests
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/zerowage-v2-verifier, 'ci/**' ]
     paths:
       - 'contracts/**'
+      - 'circuits/**'
       - '.github/workflows/contract-tests.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'contracts/**'
+      - 'circuits/**'
       - '.github/workflows/contract-tests.yml'
   workflow_dispatch:
 
@@ -38,17 +40,40 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Run contract tests
-        working-directory: contracts/payroll-verifier
-        run: cargo test --verbose 2>&1
-
       - name: Build contract WASM
         working-directory: contracts/payroll-verifier
         run: cargo build --target wasm32v1-none --release 2>&1
 
-      - name: Report test results
-        if: always()
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: circuits/package-lock.json
+
+      - name: Run v2 statement SDK tests
+        working-directory: circuits
         run: |
-          echo "Contract: CCOEJ6QC6ZGGA2GIY72IW3MDN6LNJHQSB2XWRZR3WSLE3PVVE6QVUYAP"
-          echo "Network: Stellar Testnet"
-          echo "Circuit: payroll.circom v3 — 1,205 constraints, Groth16/BN254"
+          npm ci
+          npm run test:v2
+          npm install --no-save --package-lock=false snarkjs@0.7.5
+
+      - name: Compile v2 Circom circuit
+        working-directory: circuits
+        run: |
+          mkdir -p "$RUNNER_TEMP/zerowage-v2-circuit"
+          npx --yes circom2@0.2.23 payroll_v2.circom --r1cs --wasm --sym -o "$RUNNER_TEMP/zerowage-v2-circuit" -l node_modules
+
+      - name: Generate and validate v2 witness
+        working-directory: circuits
+        run: node test_v2_witness.js "$RUNNER_TEMP/zerowage-v2-circuit"
+
+      - name: Generate and verify v2 Groth16 proof
+        working-directory: circuits
+        run: node test_v2_groth16.js "$RUNNER_TEMP/zerowage-v2-circuit" "$RUNNER_TEMP/zerowage-v2-fixtures"
+
+      - name: Run contract tests including Soroban-host Groth16 verification
+        working-directory: contracts/payroll-verifier
+        env:
+          ZEROWAGE_V2_FIXTURE_DIR: ${{ runner.temp }}/zerowage-v2-fixtures
+        run: cargo test --verbose 2>&1

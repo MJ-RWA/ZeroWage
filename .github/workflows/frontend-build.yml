@@ -41,7 +41,6 @@ jobs:
       - name: Type check
         working-directory: app
         run: pnpm tsc --noEmit
-        continue-on-error: true
 
       - name: Build
         working-directory: app
