@@ -416,6 +416,7 @@ impl MockApprovalGate {
 #[cfg(test)]
 mod test {
     use super::*;
+    use payroll_approval_v2::{PayrollApprovalV2, PayrollApprovalV2Client};
     use soroban_sdk::{testutils::Address as _, Env};
 
     #[test]
@@ -590,6 +591,16 @@ mod test {
         );
     }
 
+    fn approval_statement_from_signals(env: &Env, public_signals: &Bytes) -> Bytes {
+        assert_eq!(public_signals.len(), 4 + 7 * 32);
+        let mut statement_id = Bytes::from_slice(env, b"zerowage:v2:statement:");
+        statement_id.append(&public_signals.slice(4 + 4 * 32..4 + 5 * 32));
+        statement_id.append(&public_signals.slice(4 + 5 * 32..4 + 6 * 32));
+        statement_id.append(&public_signals.slice(4 + 3 * 32..4 + 4 * 32));
+        statement_id.append(&public_signals.slice(4 + 6 * 32..4 + 7 * 32));
+        statement_id
+    }
+
     fn read_hex_fixture(name: &str) -> std::vec::Vec<u8> {
         let directory = std::env::var("ZEROWAGE_V2_FIXTURE_DIR")
             .expect("CI must provide generated v2 Groth16 fixtures");
@@ -618,9 +629,17 @@ mod test {
         let admin = Address::generate(&env);
         let submitter = Address::generate(&env);
         let verifier_id = env.register(PayrollVerifierV2, (admin,));
-        let approval_id = env.register(MockApprovalGate, ());
-        MockApprovalGateClient::new(&env, &approval_id)
-            .set_summary(&Some((1u32, 1u32, true)));
+
+        // Exercise the deployed approval contract itself, not a permissive mock.
+        let approval_admin = Address::generate(&env);
+        let approver_one = Address::generate(&env);
+        let approver_two = Address::generate(&env);
+        let approval_id = env.register(PayrollApprovalV2, (approval_admin,));
+        let approval_client = PayrollApprovalV2Client::new(&env, &approval_id);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(approver_one.clone());
+        approvers.push_back(approver_two.clone());
+        assert_eq!(approval_client.set_policy(&approvers, &2), 1);
 
         let client = PayrollVerifierV2Client::new(&env, &verifier_id);
         client.set_approval_contract(&approval_id);
@@ -629,8 +648,31 @@ mod test {
         let vk = Bytes::from_slice(&env, &read_hex_fixture("verification-key.hex"));
         let signals = Bytes::from_slice(&env, &read_hex_fixture("public-signals.hex"));
 
-        // The fixture statement is GABC123 / 2026-12 with five recipients.
+        // The approval contract and verifier must derive the same canonical
+        // statement ID from the exact public signals emitted by the circuit.
+        let statement_id = approval_statement_from_signals(&env, &signals);
+        assert_eq!(approval_client.approve(&statement_id, &approver_one), 1);
+
+        // One of two required approvals is insufficient to finalize payroll.
         client.set_vk(&vk);
+        let pending = client.try_verify_and_record(
+            &submitter,
+            &String::from_str(&env, "GABC123"),
+            &String::from_str(&env, "2026-12"),
+            &18500,
+            &2800,
+            &5,
+            &proof,
+            &signals,
+        );
+        assert_eq!(pending, Err(Ok(VerifierV2Error::ApprovalThresholdNotMet)));
+
+        assert_eq!(approval_client.approve(&statement_id, &approver_two), 2);
+        assert_eq!(
+            approval_client.get_approval_summary(&statement_id),
+            Some((1, 2, true))
+        );
+
         assert!(client.verify_and_record(
             &submitter,
             &String::from_str(&env, "GABC123"),
