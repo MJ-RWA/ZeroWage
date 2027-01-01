@@ -1,5 +1,8 @@
 #![no_std]
 
+#[cfg(test)]
+extern crate std;
+
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short,
     crypto::bn254::{
@@ -587,7 +590,7 @@ mod test {
         );
     }
 
-    fn read_hex_fixture(name: &str) -> Vec<u8> {
+    fn read_hex_fixture(name: &str) -> std::vec::Vec<u8> {
         let directory = std::env::var("ZEROWAGE_V2_FIXTURE_DIR")
             .expect("CI must provide generated v2 Groth16 fixtures");
         let path = std::path::Path::new(&directory).join(name);
@@ -597,7 +600,7 @@ mod test {
         (0..hex.len())
             .step_by(2)
             .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).expect("valid hex"))
-            .collect()
+            .collect::<std::vec::Vec<u8>>()
     }
 
     #[test]
@@ -647,7 +650,7 @@ mod test {
         assert_eq!(run.min_salary, 2800);
         assert_eq!(run.n_recipients, 5);
         assert_eq!(run.verification_key_version, 1);
-        assert_eq!(run.verification_key_digest, env.crypto().sha256(&vk).to_bytes());
+        assert_eq!(run.verification_key_digest, env.crypto().sha256(&vk).to_bytes().into());
 
         let replay = client.try_verify_and_record(
             &submitter,
