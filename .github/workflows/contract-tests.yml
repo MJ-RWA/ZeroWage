@@ -40,10 +40,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Run contract tests
-        working-directory: contracts/payroll-verifier
-        run: cargo test --verbose 2>&1
-
       - name: Build contract WASM
         working-directory: contracts/payroll-verifier
         run: cargo build --target wasm32v1-none --release 2>&1
@@ -74,4 +70,10 @@ jobs:
 
       - name: Generate and verify v2 Groth16 proof
         working-directory: circuits
-        run: node test_v2_groth16.js "$RUNNER_TEMP/zerowage-v2-circuit"
+        run: node test_v2_groth16.js "$RUNNER_TEMP/zerowage-v2-circuit" "$RUNNER_TEMP/zerowage-v2-fixtures"
+
+      - name: Run contract tests including Soroban-host Groth16 verification
+        working-directory: contracts/payroll-verifier
+        env:
+          ZEROWAGE_V2_FIXTURE_DIR: ${{ runner.temp }}/zerowage-v2-fixtures
+        run: cargo test --verbose 2>&1

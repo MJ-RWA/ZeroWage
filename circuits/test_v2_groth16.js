@@ -101,8 +101,9 @@ function serializeVerificationKey(vk) {
 
 async function main() {
   const outputDir = process.argv[2];
-  if (!outputDir) {
-    throw new Error('Usage: node test_v2_groth16.js <circom-output-directory>');
+  const fixtureDir = process.argv[3];
+  if (!outputDir || !fixtureDir) {
+    throw new Error('Usage: node test_v2_groth16.js <circom-output-directory> <fixture-output-directory>');
   }
 
   const jsDir = path.join(outputDir, 'payroll_v2_js');
@@ -187,8 +188,13 @@ async function main() {
       throw new Error('Serialized proof, verification key, or public signals have an unexpected byte length');
     }
 
+    fs.mkdirSync(fixtureDir, { recursive: true });
+    fs.writeFileSync(path.join(fixtureDir, 'proof.hex'), proofHex + '\n');
+    fs.writeFileSync(path.join(fixtureDir, 'verification-key.hex'), vkHex + '\n');
+    fs.writeFileSync(path.join(fixtureDir, 'public-signals.hex'), publicSignalsHex + '\n');
+
     process.stdout.write(
-      'Groth16 proof generated and verified; Soroban byte layouts validated ' +
+      'Groth16 proof generated and verified; Soroban fixtures exported; byte layouts validated ' +
       '(proof=256 bytes, VK=964 bytes, public signals=228 bytes). ' +
       'Ephemeral CI keys are discarded and are not production keys.\n'
     );
