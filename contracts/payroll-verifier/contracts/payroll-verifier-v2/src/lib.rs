@@ -609,7 +609,7 @@ mod test {
         // ephemeral setup. It exercises the actual Soroban host pairing call
         // through verify_and_record, not merely snarkjs verification.
         if std::env::var("ZEROWAGE_V2_FIXTURE_DIR").is_err() {
-            eprintln!("Skipping generated-proof integration test outside configured CI fixture run");
+            std::eprintln!("Skipping generated-proof integration test outside configured CI fixture run");
             return;
         }
 
