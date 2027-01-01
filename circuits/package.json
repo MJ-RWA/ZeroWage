@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "test:v2": "node --test payroll_v2_statement.test.js"
+    "test:v2": "node --test payroll_v2_statement.test.js test_v2_artifact_manifest.test.js"
   },
   "keywords": [],
   "author": "",
